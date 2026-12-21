@@ -1,5 +1,5 @@
 /* ============================================================
-   HTML2APK · 工业复古控制台 UI 逻辑（v1.2）
+   HTML2APK · 定稿台 UI 逻辑（v2.0）
    原生桥：window.html2apk.*
      pickHtmlFile(cb) / pickFolder(cb) / pickIcon(cb)
      startBuild(configJson) / installApk() / openApkFolder()
@@ -64,7 +64,7 @@
     var s = cleanLog(text);
     if (s.length <= LOG_RENDER_MAX) return s;
     return s.slice(-LOG_RENDER_MAX) +
-      '\n\n[已截断：只显示最后 ' + LOG_RENDER_MAX + ' 字符 / TRUNCATED TO LAST 200K CHARS]';
+      '\n\n[已截断：只显示最后 ' + LOG_RENDER_MAX + ' 字符]';
   }
 
   function wasTruncated(text) {
@@ -130,17 +130,20 @@
     return LOG;
   }
 
+  /** 页面内 #toast 优先（新消息重置 1800ms 计时）；没有 #toast 时才回退原生 Toast */
   function toast(msg) {
+    var t = $('toast');
+    if (t) {
+      t.textContent = str(msg);
+      t.classList.add('show');
+      clearTimeout(t._h);
+      t._h = setTimeout(function () { t.classList.remove('show'); }, 1800);
+      return;
+    }
     var a = api();
     if (a && typeof a.toast === 'function') {
-      try { a.toast(str(msg)); return; } catch (e) { /* 回退到页面内 toast */ }
+      try { a.toast(str(msg)); } catch (e) { /* 无可用提示通道，忽略 */ }
     }
-    var t = $('toast');
-    if (!t) return;
-    t.textContent = str(msg);
-    t.classList.add('show');
-    clearTimeout(t._h);
-    t._h = setTimeout(function () { t.classList.remove('show'); }, 1800);
   }
 
   /** 优先走原生剪贴板；不可用时回退到 execCommand（浏览器预览） */
@@ -187,7 +190,7 @@
 
   function showEngineFault(title, hint) {
     state.engineReady = false;
-    setEngine('fault', 'ENGINE FAULT');
+    setEngine('fault', '引擎故障');
     var errEl = $('engineErr');
     var hintEl = $('engineHint');
     if (errEl) errEl.textContent = str(title) || '构建引擎未就绪';
@@ -219,7 +222,7 @@
       var a = api();
       if (!a || typeof a.getEngineStatus !== 'function') {
         showEngineFault(
-          '未连接原生桥 · NATIVE BRIDGE MISSING',
+          '未连接原生桥',
           '请在 HTML2APK App 内打开此界面；浏览器预览无法构建 APK。'
         );
         return;
@@ -230,7 +233,7 @@
         raw = a.getEngineStatus();
       } catch (e) {
         showEngineFault(
-          '引擎状态读取失败 · STATUS READ FAILED',
+          '引擎状态读取失败',
           '调用 getEngineStatus 失败：' + (e && e.message ? e.message : str(e))
         );
         return;
@@ -239,7 +242,7 @@
       var res = parseJsonArg(raw);
       if (!res || typeof res !== 'object' || Array.isArray(res)) {
         showEngineFault(
-          '引擎状态无法解析 · INVALID STATUS',
+          '引擎状态无法解析',
           '原生返回的内容不是有效 JSON，请重新检测或重启应用。'
         );
         return;
@@ -248,11 +251,11 @@
       var ready = (res.ready === true || res.ready === 1 || res.ready === 'true');
       if (ready) {
         state.engineReady = true;
-        setEngine('on', 'ENGINE READY');
+        setEngine('on', '引擎就绪');
         var led = $('engLed');
         if (led) {
           var ver = str(res.aapt2Version).trim();
-          led.title = ver ? ('aapt2 ' + ver) : 'engine ready';
+          led.title = ver ? ('aapt2 ' + ver) : '引擎就绪';
         }
         hideEngineFault();
         initOutputDir();
@@ -261,7 +264,7 @@
         var err = str(res.error).trim();
         var hint = str(res.hint).trim();
         showEngineFault(
-          err || '构建引擎未就绪 · ENGINE NOT READY',
+          err || '构建引擎未就绪',
           hint || '请确认 App 内置的 aapt2 / android.jar 完整，或重新安装应用后再试。'
         );
       }
@@ -343,7 +346,7 @@
 
     var head = document.createElement('div');
     head.className = 'warn-head';
-    head.textContent = '输入提示 INPUT NOTES · ' + list.length;
+    head.textContent = '输入提示 · ' + list.length;
     box.appendChild(head);
 
     list.forEach(function (text) {
@@ -361,6 +364,25 @@
       box.appendChild(item);
     });
     box.hidden = false;
+  }
+
+  /** 同步来源分段的选中态（file 文件 | dir 文件夹），供 #sourceSeg 指示器使用 */
+  function setSource(kind) {
+    var k = kind === 'dir' ? 'dir' : 'file';
+    var seg = $('sourceSeg');
+    if (seg) {
+      if (seg.dataset) seg.dataset.active = k;
+      else seg.setAttribute('data-active', k);
+    }
+    var btns = [['pickFile', 'file'], ['pickDir', 'dir']];
+    for (var i = 0; i < btns.length; i++) {
+      var el = $(btns[i][0]);
+      if (!el) continue;
+      var on = btns[i][1] === k;
+      if (on) el.classList.add('is-on');
+      else el.classList.remove('is-on');
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
   }
 
   function applyPickResult(path, meta) {
@@ -402,6 +424,9 @@
     }
     var box = $('pathBox');
     if (box) box.hidden = false;
+
+    // 以原生返回的来源类型为准，再次同步分段选中态
+    setSource(kind === 'folder' ? 'dir' : 'file');
   }
 
   function clearInput() {
@@ -463,7 +488,9 @@
   function finishBuildUI() {
     state.building = false;
     var btn = $('buildBtn');
-    if (btn) btn.textContent = 'EXECUTE BUILD';
+    if (btn) btn.textContent = '生成 APK';
+    var dock = $('dock');
+    if (dock) dock.classList.remove('is-building');
     refreshBuildBtn();
   }
 
@@ -474,10 +501,26 @@
     if (detailsEl) detailsEl.open = false;
   }
 
+  /** 是否开启「减弱动效」：优先复用 ui.js 的 H2AUI，没有时本地 matchMedia 判断 */
+  function prefersReducedMotion() {
+    try {
+      if (window.H2AUI && typeof window.H2AUI.prefersReducedMotion === 'function') {
+        return !!window.H2AUI.prefersReducedMotion();
+      }
+    } catch (e) { /* 继续本地判断 */ }
+    try {
+      return !!(window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    } catch (e2) {
+      return false;
+    }
+  }
+
   function scrollToPanel(panel) {
     if (!panel) return;
+    var behavior = prefersReducedMotion() ? 'auto' : 'smooth';
     try {
-      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      panel.scrollIntoView({ behavior: behavior, block: 'start' });
     } catch (e) {
       try { panel.scrollIntoView(); } catch (e2) { /* ignore */ }
     }
@@ -524,9 +567,9 @@
       orientation: orientation,
       inputDir: state.inputDir,
       iconPath: state.iconPath || '',
-      statusBarColor: '#f0ede4',
-      navBarColor: '#f0ede4',
-      backgroundColor: '#f0ede4'
+      statusBarColor: '#F1F4F3',
+      navBarColor: '#F1F4F3',
+      backgroundColor: '#F1F4F3'
     };
 
     state.building = true;
@@ -543,8 +586,10 @@
     if (log) log.textContent = '';
 
     var btn = $('buildBtn');
-    if (btn) { btn.textContent = 'BUILDING…'; btn.disabled = true; }
-    setEngine('busy', 'ENGINE BUSY');
+    if (btn) { btn.textContent = '正在构建…'; btn.disabled = true; }
+    var dock = $('dock');
+    if (dock) dock.classList.add('is-building');
+    setEngine('busy', '正在构建');
 
     appendLog(stamp() + '$ html2apk build --app "' + appName + '" --pkg ' + pkg);
     appendLog(stamp() + '  entry=' + entryFile + '  debug=' + debug + '  orientation=' + orientation, 't');
@@ -553,7 +598,7 @@
     try {
       a.startBuild(JSON.stringify(cfg));
     } catch (e) {
-      renderBuildError('调用原生构建失败 · BRIDGE ERROR', {
+      renderBuildError('调用原生构建失败', {
         hint: '请确认 App 为最新版本，然后重试。',
         log: 'startBuild() threw:\n' + (e && e.stack ? e.stack : str(e)),
         logPath: ''
@@ -594,11 +639,11 @@
   }
 
   function renderBuildError(message, detail) {
-    var msg = str(message).trim() || '构建失败 · BUILD FAILED';
+    var msg = str(message).trim() || '构建失败';
     var d = detail || { hint: '', log: '', logPath: '' };
 
     finishBuildUI();
-    setEngine('fault', 'BUILD FAILED');
+    setEngine('fault', '构建失败');
 
     var fallback = msg;
     if (d.hint) fallback += '\n提示：' + d.hint;
@@ -634,7 +679,7 @@
     }
 
     var metaEl = $('failLogMeta');
-    if (metaEl) metaEl.textContent = wasTruncated(fullLog) ? 'TAIL 200K' : 'FULL LOG';
+    if (metaEl) metaEl.textContent = wasTruncated(fullLog) ? '仅末尾 200K' : '完整日志';
 
     var pre = $('failLog');
     if (pre) pre.textContent = truncateLog(fullLog);
@@ -660,7 +705,7 @@
     hideEngineFault();
     state.engineReady = true;
     stopEnginePoll();
-    setEngine('on', 'ENGINE READY');
+    setEngine('on', '引擎就绪');
 
     var apkPath = str(r.apkPath || r.path || r.filePath);
     var publicPath = str(r.publicPath);
@@ -735,7 +780,11 @@
   /* ---------- 原生回调（先挂载，避免桥提前调用） ---------- */
   window.onPickResult = function (path, metaJson) {
     var p = str(path);
-    if (!p) return; // 空路径 = 用户取消，保留上一次选择
+    if (!p) {
+      // 空路径 = 用户取消：保留上一次选择，分段指示器也回到实际来源
+      setSource(state.inputKind === 'folder' ? 'dir' : 'file');
+      return;
+    }
     var meta = parseJsonArg(metaJson);
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) meta = {};
     applyPickResult(p, meta);
@@ -774,7 +823,7 @@
   };
 
   window.onBuildError = function (message, detailJson) {
-    renderBuildError(str(message).trim() || '构建失败 · BUILD FAILED', normalizeErrorDetail(detailJson));
+    renderBuildError(str(message).trim() || '构建失败', normalizeErrorDetail(detailJson));
   };
 
   /* ---------- 事件绑定 ---------- */
@@ -788,14 +837,14 @@
       if (state.building) { toast('正在构建，请稍候'); return; }
       var a = api();
       if (!a || typeof a.pickHtmlFile !== 'function') { toast('未连接原生桥，无法选择文件'); return; }
-      try { a.pickHtmlFile('onPickResult'); } catch (e) { toast('打开文件选择器失败'); }
+      try { a.pickHtmlFile('onPickResult'); setSource('file'); } catch (e) { toast('打开文件选择器失败'); }
     });
 
     on('pickDir', 'click', function () {
       if (state.building) { toast('正在构建，请稍候'); return; }
       var a = api();
       if (!a || typeof a.pickFolder !== 'function') { toast('未连接原生桥，无法选择文件夹'); return; }
-      try { a.pickFolder('onPickResult'); } catch (e) { toast('打开文件夹选择器失败'); }
+      try { a.pickFolder('onPickResult'); setSource('dir'); } catch (e) { toast('打开文件夹选择器失败'); }
     });
 
     on('clearPath', 'click', clearInput);
@@ -848,7 +897,7 @@
     });
 
     on('recheckBtn', 'click', function () {
-      setEngine('busy', 'CHECKING');
+      setEngine('busy', '检测中');
       checkEngine();
     });
 
@@ -884,6 +933,7 @@
 
   /* ---------- 启动 ---------- */
   function init() {
+    setSource('file');
     bind();
     initOutputDir();
     checkEngine();

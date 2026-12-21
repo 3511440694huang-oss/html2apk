@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-        纸色主题：窗口/冷启动/闪屏底色统一为页面纸色 #f0ede4（与 app.css 里的纸色变量一致），
+        底色主题：窗口/冷启动/闪屏底色统一为页面底色 #F1F4F3（与 app.css 的背景变量一致），
         状态栏/导航栏交给代码做 edge-to-edge（透明 + 深色图标，见 MainActivity）。
     -->
     <style name="Theme.HTML2APK" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#f0ede4</item>
-        <item name="android:colorBackground">#f0ede4</item>
+        <item name="android:windowBackground">#F1F4F3</item>
+        <item name="android:colorBackground">#F1F4F3</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <!-- 冷启动阶段先铺纸色，API 29+ 在 onCreate 里再切成透明 -->
-        <item name="android:navigationBarColor">#f0ede4</item>
+        <item name="android:navigationBarColor">#F1F4F3</item>
         <!-- 浅色纸底 → 深色系统栏图标（从首帧就正确，API 26 忽略导航栏项的差异由代码补齐） -->
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
         <!-- Android 12+ 系统闪屏底色（低版本忽略该属性） -->
-        <item name="android:windowSplashScreenBackground">#f0ede4</item>
+        <item name="android:windowSplashScreenBackground">#F1F4F3</item>
     </style>
 </resources>

@@ -12,8 +12,8 @@ android {
     minSdk = 26
     // targetSdk 34: 与 dsh-mobile-apk 一致，避免 Android 15+ 对 exec app-data ELF 的限制
     targetSdk = 34
-    versionCode = 8
-    versionName = "1.2.1"
+    versionCode = 9
+    versionName = "2.0.0"
   }
 
   buildFeatures {

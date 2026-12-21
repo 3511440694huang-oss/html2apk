@@ -1,15 +1,49 @@
+<!-- HTML2APK launcher icon · 定稿台 (design-c)
+     Semantics: a paper-white HTML sheet (folded corner + two source lines) is proofed
+     and issued — its bottom-right corner is sealed by a chartreuse binding block with
+     an ink check (the app tile / sign-off stamp). Same visual DNA as the in-page brand
+     mark (.brand .mark): square page outline + two lines + chartreuse corner block.
+     Geometry: 108×108 full-bleed ink #152530; mark bbox 29..79 (50×50 ≈ 46%, 29dp
+     clear on every edge, circle-mask safe); strokes 6 / 5.8 / 5.6 units render at
+     ~2.5–2.7dp on a 48dp launcher icon. Flat fills only, no text, no white plate. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- ink field, full bleed (the launcher applies its own mask) -->
     <path
-        android:fillColor="#0B1020"
+        android:fillColor="#152530"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- document outline with top-right corner cut for the fold -->
     <path
-        android:fillColor="#4C8DFF"
-        android:pathData="M22,24h64v10h-64zM22,49h64v10h-64zM22,74h38v10h-38z" />
+        android:fillColor="#00000000"
+        android:pathData="M37,32H57L70,45V65Q70,70 65,70H37Q32,70 32,65V37Q32,32 37,32Z"
+        android:strokeColor="#FBFDFC"
+        android:strokeWidth="6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
+    <!-- folded corner flap -->
     <path
-        android:fillColor="#7FD1A0"
-        android:pathData="M68,70a16,16 0 1,0 0,32a16,16 0 1,0 0,-32zM68,76l10,12h-20z" />
+        android:fillColor="#FBFDFC"
+        android:pathData="M57,32L70,45L57,45Z" />
+    <!-- source lines (the web page) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M40,50H55M40,60H50"
+        android:strokeColor="#FBFDFC"
+        android:strokeWidth="5.8"
+        android:strokeLineCap="round" />
+    <!-- chartreuse binding / sign-off block sealing the app corner -->
+    <path
+        android:fillColor="#C9F04E"
+        android:pathData="M63,57.5h10.5a5.5,5.5 0 0 1 5.5,5.5v10.5a5.5,5.5 0 0 1 -5.5,5.5h-10.5a5.5,5.5 0 0 1 -5.5,-5.5v-10.5a5.5,5.5 0 0 1 5.5,-5.5z" />
+    <!-- check: proofed and issued -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M63.8,68.2L67.2,71.6L73.2,64.8"
+        android:strokeColor="#152530"
+        android:strokeWidth="5.6"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round" />
 </vector>

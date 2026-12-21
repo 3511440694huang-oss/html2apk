@@ -3,177 +3,249 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#f0ede4">
-<title>HTML2APK · 工业控制台</title>
+<meta name="theme-color" content="#F1F4F3">
+<title>HTML2APK · 定稿台</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="app">
-  <div class="brandbar">
-    <div class="name">HTML2APK<small>LOCAL APK FABRICATOR · V1.2</small></div>
-    <div class="mach">MACHINE&nbsp;01</div>
-  </div>
-  <div class="warn-strip">
-    <span>⚠ 离线构建 · 数据不出设备</span>
-    <span class="eng"><i id="engLed" class="led off" aria-hidden="true"></i><span id="engText">ENGINE CHECK</span></span>
-  </div>
+<div class="status-shield" aria-hidden="true"></div>
 
-  <div class="panel fault-panel" id="enginePanel" hidden>
-    <div class="panel-tag"><span class="code">[!]</span> ENGINE FAULT <span>引擎故障</span></div>
-    <div class="panel-body">
-      <p class="fault-title" id="engineErr">构建引擎未就绪</p>
-      <p class="fault-hint" id="engineHint" hidden></p>
-      <button type="button" class="btn small" id="recheckBtn">重新检测<span class="sub">RECHECK ENGINE</span></button>
+<main class="app">
+  <header class="topbar">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3.6" y="3.6" width="16.8" height="16.8" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <path d="M7.2 8.6h6M7.2 12h3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        <rect x="13.2" y="13.2" width="7" height="7" rx="1.6" fill="var(--accent)" stroke="var(--ink)" stroke-width="1.4"/>
+      </svg>
+      <span class="wordmark">HTML2APK</span>
     </div>
-  </div>
+    <button type="button" class="engine" id="recheckBtn" aria-label="重新检测构建引擎" title="重新检测构建引擎">
+      <i id="engLed" class="led off" aria-hidden="true"></i>
+      <span id="engText">检测中</span>
+      <svg class="ico glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.2"/><path d="M20 5v6h-6"/></svg>
+    </button>
+  </header>
 
-  <div class="panel">
-    <div class="panel-tag"><span class="code">[01]</span> INPUT FEED <span>选择输入</span></div>
-    <div class="panel-body">
-      <div class="btn-row">
-        <button type="button" class="btn" id="pickFile">选择 HTML 文件<span class="sub">SINGLE FILE</span></button>
-        <button type="button" class="btn" id="pickDir">选择文件夹<span class="sub">DIRECTORY</span></button>
+  <div class="panel engine-panel" id="enginePanel" data-reveal hidden aria-live="polite">
+    <div class="result-head">
+      <span class="badmark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>
+      </span>
+      <div>
+        <h2 id="engineErr">构建引擎未就绪</h2>
+        <p>点顶栏的引擎状态可以重新检测</p>
       </div>
-      <div class="path" id="pathBox" hidden>
-        <span class="path-name" id="pathText"></span>
-        <button type="button" class="x" id="clearPath">✕ 清除</button>
-      </div>
-      <div class="field entry-field" id="entryField" hidden>
-        <label for="entrySelect">入口文件 <i>ENTRY HTML</i></label>
-        <select id="entrySelect"></select>
-        <div class="hint">作为生成的 App 首页；多页面时请选择正确的入口</div>
-      </div>
-      <div class="warn-list" id="warnList" hidden></div>
     </div>
+    <p class="engine-hint" id="engineHint" hidden></p>
   </div>
 
-  <div class="panel">
-    <div class="panel-tag"><span class="code">[02]</span> CONFIG DIALS <span>应用配置</span></div>
-    <div class="panel-body">
-      <div class="field">
-        <label for="appName">应用名称 <i>REQUIRED</i></label>
-        <input id="appName" placeholder="例如：我的网页工具" autocomplete="off">
+  <section class="intro">
+    <h1>把网页做成 App</h1>
+    <p class="lede">选好网页，填好名称，构建全程在本机。</p>
+    <div class="dim" aria-hidden="true">
+      <span class="dim-cap">网页</span>
+      <span class="dim-rule"><span class="dim-read">全程本机</span></span>
+      <span class="dim-cap">安装包</span>
+    </div>
+  </section>
+
+  <section class="sec sec-source" aria-labelledby="srcH">
+    <div class="sec-head">
+      <h2 id="srcH">来源</h2>
+      <span class="sec-note">仅在本机读取</span>
+    </div>
+    <div class="sheet">
+      <div class="seg" id="sourceSeg" data-active="file" role="group" aria-label="来源类型">
+        <span class="seg-indicator" aria-hidden="true"></span>
+        <button type="button" class="seg-btn is-on" id="pickFile" aria-pressed="true">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
+          HTML 文件
+        </button>
+        <button type="button" class="seg-btn" id="pickDir" aria-pressed="false">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v8.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg>
+          文件夹
+        </button>
       </div>
-      <div class="field">
-        <label for="pkg">包名 <i>OPTIONAL</i></label>
-        <input id="pkg" placeholder="留空自动生成" autocomplete="off">
-        <div class="hint">格式 com.example.app</div>
+
+      <div class="path" id="pathBox" data-reveal hidden aria-live="polite">
+        <svg class="ico path-ico" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>
+        </svg>
+        <span class="path-name mono" id="pathText"></span>
+        <button type="button" class="path-clear" id="clearPath">移除</button>
       </div>
+
+      <div class="field entry-field" id="entryField" data-reveal hidden>
+        <label for="entrySelect">入口文件</label>
+        <div class="select-wrap">
+          <select id="entrySelect"></select>
+          <svg class="select-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </div>
+        <p class="hint">多页面时，用做 App 首页的那一份</p>
+      </div>
+
+      <div class="warn-list" id="warnList" data-reveal hidden aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="sec sec-config" aria-labelledby="cfgH">
+    <div class="sec-head">
+      <h2 id="cfgH">应用信息</h2>
+      <span class="sec-note">只影响生成的 App</span>
+    </div>
+    <div class="form">
+      <div class="name-row">
+        <div class="field">
+          <label for="appName">应用名称</label>
+          <input id="appName" type="text" placeholder="例如：我的网页工具" autocomplete="off">
+        </div>
+        <div class="icon-cell">
+          <span class="flabel">图标</span>
+          <div class="icon-tile">
+            <button type="button" class="icon-btn" id="iconBtn" aria-label="选择应用图标">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="4.5" width="17" height="15" rx="2.6"/>
+                <circle cx="8.8" cy="9.8" r="1.4"/>
+                <path d="M4.4 17.2l4.9-4.4 4 3.4 3-2.5 4 3.5"/>
+              </svg>
+            </button>
+            <img id="iconPreview" alt="应用图标" hidden>
+          </div>
+          <button type="button" class="icon-clear" id="iconClear" hidden aria-label="恢复默认图标">重置</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="label-row">
+          <label for="pkg">包名</label>
+          <span class="lbl-hint">留空自动生成</span>
+        </div>
+        <input id="pkg" class="mono" type="text" placeholder="com.example.app" autocomplete="off" autocapitalize="off" spellcheck="false">
+      </div>
+
       <div class="grid-2">
         <div class="field">
-          <label for="verName">版本号</label>
-          <input id="verName" value="1.0" autocomplete="off">
+          <label for="verName">版本名称</label>
+          <input id="verName" class="mono" type="text" value="1.0" autocomplete="off" spellcheck="false">
         </div>
         <div class="field">
           <label for="verCode">版本代码</label>
-          <input id="verCode" value="1" inputmode="numeric" autocomplete="off">
+          <input id="verCode" class="mono" type="text" inputmode="numeric" value="1" autocomplete="off">
         </div>
-      </div>
-      <div class="field">
-        <label for="iconBtn">封面图标 <i>OPTIONAL</i></label>
-        <div class="icon-row">
-          <img id="iconPreview" class="icon-preview" alt="icon" hidden>
-          <button type="button" class="btn small" id="iconBtn">选择图片<span class="sub">COVER IMAGE</span></button>
-          <button type="button" class="btn small ghost" id="iconClear" hidden>恢复默认<span class="sub">RESET</span></button>
-        </div>
-        <div class="hint">上传一张图片作为 APK 桌面图标，建议正方形；不选则使用默认图标</div>
       </div>
 
-      <details class="adv" id="advBox">
-        <summary>
-          <span>高级选项 <i>ADVANCED</i></span>
-          <span class="chev" aria-hidden="true">＋</span>
+      <details class="acc" id="advBox">
+        <summary class="acc-sum" aria-controls="advBody">
+          <span class="acc-title">高级选项</span>
+          <span class="acc-note">调试模式、屏幕方向</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
         </summary>
-        <div class="adv-body">
-          <label class="check-row" for="debugMode">
-            <input type="checkbox" id="debugMode">
-            <span class="check-txt">调试模式 <i>DEBUG</i></span>
-          </label>
-          <p class="adv-hint">开启后，生成的 APK 会显示页面脚本错误，便于排查；正式发布建议关闭。</p>
-          <div class="field">
-            <label for="orientation">屏幕方向 <i>ORIENTATION</i></label>
-            <select id="orientation">
-              <option value="auto">自动 · AUTO</option>
-              <option value="portrait">竖屏 · PORTRAIT</option>
-              <option value="landscape">横屏 · LANDSCAPE</option>
-            </select>
+        <div class="acc-body" id="advBody">
+          <div class="acc-inner">
+            <label class="check-row" for="debugMode">
+              <input type="checkbox" id="debugMode">
+              <span class="check-txt">
+                <span class="check-label">调试模式</span>
+                <span class="check-hint">生成的 App 会显示页面脚本错误，便于排查</span>
+              </span>
+            </label>
+            <div class="field">
+              <label for="orientation">屏幕方向</label>
+              <div class="select-wrap">
+                <select id="orientation">
+                  <option value="auto" selected>自动</option>
+                  <option value="portrait">竖屏</option>
+                  <option value="landscape">横屏</option>
+                </select>
+                <svg class="select-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+              </div>
+            </div>
           </div>
         </div>
       </details>
     </div>
-  </div>
+  </section>
 
-  <div class="panel">
-    <div class="panel-tag"><span class="code">[03]</span> OUTPUT LOG <span>构建输出</span></div>
-    <div class="panel-body">
-      <div class="log-wrap">
-        <div class="log" id="log"><span class="t">-- waiting for build --</span></div>
-      </div>
-      <button type="button" class="dir-hint" id="outDirHint" hidden>
-        <span class="dh-label">输出目录 <i>OUTPUT</i></span>
-        <span class="dh-copy">复制 COPY</span>
-        <span class="dh-path" id="outDirPath"></span>
-      </button>
+  <section class="sec sec-output" aria-labelledby="outH">
+    <div class="sec-head">
+      <h2 id="outH">构建记录</h2>
+      <span class="sec-note">不会离开这台手机</span>
     </div>
-  </div>
+    <div class="log" id="log" role="log" aria-live="polite"><span class="t">就绪，等待生成</span></div>
+    <button type="button" class="outdir" id="outDirHint" data-reveal hidden title="复制输出目录">
+      <span class="outdir-label">输出目录</span>
+      <span class="outdir-path" id="outDirPath"></span>
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
+    </button>
+  </section>
 
-  <div class="panel fault-panel" id="failPanel" hidden>
-    <div class="panel-tag"><span class="code">[04]</span> FAULT REPORT <span>构建失败</span></div>
-    <div class="panel-body">
-      <div class="result-stamp bad">
-        <div class="seal"><b>!</b>FAIL</div>
-        <div>
-          <h3 id="failMsg">构建失败</h3>
-          <p>BUILD ABORTED · 请按提示修正后重试</p>
-        </div>
+  <section class="panel fail-panel" id="failPanel" data-reveal hidden aria-live="polite">
+    <div class="result-head">
+      <span class="badmark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 7v6"/><path d="M12 17h.01"/></svg>
+      </span>
+      <div>
+        <h2 id="failMsg">构建失败</h2>
+        <p>按提示修正后可以重试</p>
       </div>
-      <p class="fault-hint" id="failHint" hidden></p>
+    </div>
+    <p class="hint" id="failHint" hidden></p>
+    <div class="btn-row fail-actions">
+      <button type="button" class="btn ghost" id="copyLogBtn">复制日志</button>
+      <button type="button" class="btn ghost" id="retryBtn">重试</button>
+    </div>
+    <p class="logpath" id="failLogPathHint" hidden>日志文件 <span class="mono" id="failLogPath"></span></p>
+    <details class="acc log-acc" id="failDetails">
+      <summary class="acc-sum" aria-controls="failBody">
+        <span class="acc-title">构建日志</span>
+        <span class="acc-note" id="failLogMeta">完整日志</span>
+        <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </summary>
+      <div class="acc-body" id="failBody">
+        <div class="acc-inner"><pre class="fail-log" id="failLog">-</pre></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="panel result-panel" id="resultPanel" data-reveal hidden aria-live="polite">
+    <div class="result-head">
+      <span class="okmark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5.5 12.5l4.2 4.3L18.5 8"/></svg>
+      </span>
+      <div>
+        <h2>构建成功</h2>
+        <p>APK 已生成，可以直接安装</p>
+      </div>
+    </div>
+    <dl class="readout">
+      <div><dt>输出文件</dt><dd id="rPath" class="mono">-</dd></div>
+      <div><dt>大小</dt><dd id="rSize" class="mono">-</dd></div>
+      <div><dt>包名</dt><dd id="rPkg" class="mono">-</dd></div>
+      <div><dt>耗时</dt><dd id="rDuration" class="mono">-</dd></div>
+      <div id="rLogRow" hidden><dt>构建日志</dt><dd id="rLog" class="mono">-</dd></div>
+    </dl>
+    <p class="result-warn" id="rWarning" hidden></p>
+    <div class="result-actions">
+      <button type="button" class="btn primary" id="installBtn">安装 APK</button>
       <div class="btn-row">
-        <button type="button" class="btn small" id="copyLogBtn">复制日志<span class="sub">COPY LOG</span></button>
-        <button type="button" class="btn small ghost" id="retryBtn">重试<span class="sub">RETRY</span></button>
+        <button type="button" class="btn ghost" id="copyPathBtn">复制路径</button>
+        <button type="button" class="btn ghost" id="openDirBtn">打开目录</button>
       </div>
-      <div class="log-path-hint" id="failLogPathHint" hidden>日志文件 <span id="failLogPath"></span></div>
-      <details class="log-details" id="failDetails">
-        <summary>
-          <span>完整构建日志 <i id="failLogMeta">FULL LOG</i></span>
-          <span class="chev" aria-hidden="true">▾</span>
-        </summary>
-        <pre class="fail-log" id="failLog">-</pre>
-      </details>
     </div>
-  </div>
+  </section>
+</main>
 
-  <div class="panel" id="resultPanel" hidden>
-    <div class="panel-tag"><span class="code">[05]</span> FINAL OUTPUT <span>结果</span></div>
-    <div class="panel-body">
-      <div class="result-stamp">
-        <div class="seal"><b>OK</b>BUILD</div>
-        <div>
-          <h3>构建成功</h3>
-          <p>APK 已生成，可立即安装</p>
-        </div>
-      </div>
-      <div class="kv"><span class="k">OUTPUT</span><span class="v" id="rPath">-</span></div>
-      <div class="kv"><span class="k">SIZE</span><span class="v" id="rSize">-</span></div>
-      <div class="kv"><span class="k">PKG</span><span class="v" id="rPkg">-</span></div>
-      <div class="kv"><span class="k">DURATION</span><span class="v" id="rDuration">-</span></div>
-      <div class="kv" id="rLogRow" hidden><span class="k">LOG</span><span class="v" id="rLog">-</span></div>
-      <p class="result-warn" id="rWarning" hidden></p>
-      <div class="spacer"></div>
-      <button type="button" class="btn primary full" id="installBtn">安装 APK<span class="sub">INSTALL NOW</span></button>
-      <div class="btn-row" id="resultActions">
-        <button type="button" class="btn small ghost" id="copyPathBtn">复制路径<span class="sub">COPY PATH</span></button>
-        <button type="button" class="btn small ghost" id="openDirBtn">打开目录<span class="sub">OPEN FOLDER</span></button>
-      </div>
-    </div>
+<div class="dock" id="dock">
+  <div class="dock-inner">
+    <div class="rail" aria-hidden="true"><i></i></div>
+    <button type="button" class="build" id="buildBtn" disabled>生成 APK</button>
   </div>
 </div>
 
-<div class="dock">
-  <button type="button" class="btn primary full" id="buildBtn" disabled>EXECUTE BUILD</button>
-</div>
-<div class="toast" id="toast" aria-live="polite"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

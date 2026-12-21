@@ -80,7 +80,7 @@ class MainActivity : Activity() {
         private const val REQ_PICK_ICON = 1004
         private const val REQ_STORAGE_PERM = 1005
         private const val DEFAULT_CALLBACK = "onPickResult"
-        private const val PAPER_COLOR = 0xFFF0EDE4.toInt()
+        private const val PAPER_COLOR = 0xFFF1F4F3.toInt()
         private const val IME_SCROLL_DELAY_MS = 180L
     }
 
