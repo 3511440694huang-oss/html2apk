@@ -6,18 +6,28 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.html2apk.builder.engine.BuildConfig2
 import com.html2apk.builder.engine.BuildEngine
 import com.html2apk.builder.engine.EngineManager
@@ -27,16 +37,41 @@ import com.html2apk.builder.install.ApkInstaller
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 @SuppressLint("SetJavaScriptEnabled")
 class MainActivity : Activity() {
 
     private lateinit var webView: WebView
+    private lateinit var rootView: FrameLayout
     private lateinit var engineManager: EngineManager
     private var lastApkPath: String? = null
     private var lastPublicPath: String? = null
     private var isBuilding = false
     private var pendingPickCallback: String? = null
+
+    // Edge-to-edge：页面就绪状态与最近一次注入给 Web 的安全区（px）
+    private var pageReady = false
+    private var lastInsetLeft = -1
+    private var lastInsetTop = -1
+    private var lastInsetRight = -1
+    private var lastInsetBottom = -1
+    private var lastImeBottom = 0
+    private var lastInjectedJs = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** 键盘弹出后把聚焦的输入框滚进 WebView 可视区（原生收窄 WebView 后兜底） */
+    private val focusScrollRunnable = Runnable {
+        if (!::webView.isInitialized || !pageReady || isFinishing || isDestroyed) return@Runnable
+        evalJs(
+            "(function(){try{var el=document.activeElement;if(!el)return;" +
+                "var t=el.tagName;" +
+                "if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||el.isContentEditable){" +
+                "try{el.scrollIntoView({block:'center',inline:'nearest'});}" +
+                "catch(e1){try{el.scrollIntoView();}catch(e2){}}" +
+                "}}catch(e){}})();"
+        )
+    }
 
     companion object {
         private const val REQ_PICK_HTML = 1001
@@ -45,13 +80,18 @@ class MainActivity : Activity() {
         private const val REQ_PICK_ICON = 1004
         private const val REQ_STORAGE_PERM = 1005
         private const val DEFAULT_CALLBACK = "onPickResult"
+        private const val PAPER_COLOR = 0xFFF0EDE4.toInt()
+        private const val IME_SCROLL_DELAY_MS = 180L
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 先开启 edge-to-edge：状态栏/导航栏透明，内容延伸到系统栏后面
+        applyEdgeToEdgeWindow()
         engineManager = EngineManager(this)
 
         webView = WebView(this)
+        webView.setBackgroundColor(PAPER_COLOR)
         val s = webView.settings
         s.javaScriptEnabled = true
         s.domStorageEnabled = true
@@ -76,10 +116,41 @@ class MainActivity : Activity() {
                 if (url == null) return false
                 return !(url.startsWith("file:///android_asset/ui/") || url.startsWith("about:"))
             }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                pageReady = false
+                lastInjectedJs = ""
+                mainHandler.removeCallbacks(focusScrollRunnable)
+            }
+
+            // DOM 已提交（通常早于首帧绘制）：尽早注入安全区，避免顶栏先跳一下
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                onPageReady()
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                onPageReady()
+            }
         }
         webView.webChromeClient = WebChromeClient()
         webView.addJavascriptInterface(Bridge(), "html2apk")
-        setContentView(webView)
+
+        // 根布局用纸色铺满整屏：状态栏/导航栏/挖孔/键盘后面露出的都是纸色
+        rootView = FrameLayout(this).apply {
+            setBackgroundColor(PAPER_COLOR)
+            addView(webView, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            ))
+        }
+        setContentView(rootView)
+        applySystemBarAppearance()
+        installWindowInsetsListener()
+        ViewCompat.requestApplyInsets(rootView)
+
         // UI 资产升级后清除 WebView 缓存，避免加载旧版界面
         webView.clearCache(true)
         webView.loadUrl("file:///android_asset/ui/index.html")
@@ -95,6 +166,15 @@ class MainActivity : Activity() {
                 )
             } catch (_: Exception) {
             }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 旋转 / 分屏 / 导航模式变化：重新取一次 insets，重算安全区
+        if (::rootView.isInitialized) {
+            applySystemBarAppearance()
+            rootView.post { ViewCompat.requestApplyInsets(rootView) }
         }
     }
 
@@ -199,6 +279,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(focusScrollRunnable)
         try {
             if (::webView.isInitialized) webView.destroy()
         } catch (_: Exception) {}
@@ -415,6 +496,126 @@ class MainActivity : Activity() {
         fun toast(msg: String) {
             toastMsg(msg)
         }
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Edge-to-edge：窗口 / 系统栏 / 安全区（CSS 变量）/ IME                   */
+    /* ------------------------------------------------------------------ */
+
+    @Suppress("DEPRECATION")
+    private fun applyEdgeToEdgeWindow() {
+        // 所有受支持版本（minSdk 26）都显式开启 edge-to-edge，行为一致
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT
+        // API 29+ 导航栏可可靠透明（并关闭对比蒙层）；26-28 透明导航栏会被系统加蒙层，
+        // 用不透明纸色导航栏 + 深色图标更稳（内容虽在其后，但被导航栏纸色盖住）
+        window.navigationBarColor =
+            if (Build.VERSION.SDK_INT >= 29) Color.TRANSPARENT else PAPER_COLOR
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        // 刘海/挖孔区也画进去（API 28+ 才存在该属性）
+        if (Build.VERSION.SDK_INT >= 28) {
+            val attrs = window.attributes
+            attrs.layoutInDisplayCutoutMode =
+                if (Build.VERSION.SDK_INT >= 30) {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                } else {
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            window.attributes = attrs
+        }
+    }
+
+    private fun applySystemBarAppearance() {
+        // UI 固定浅色纸底 → 状态栏/导航栏图标始终深色（不随系统深色模式翻转）
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = true
+        controller.isAppearanceLightNavigationBars = true
+    }
+
+    private fun installWindowInsetsListener() {
+        ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val imeBottom = if (ime.bottom > 0) ime.bottom else 0
+            applySystemInsets(bars.left, bars.top, bars.right, bars.bottom, imeBottom)
+            // IME 已由原生收窄 WebView 处理；不再把 IME insets 传给 WebView，
+            // 避免 WebView（M139+）再缩放一次视觉视口造成双倍压缩。
+            val childInsets = WindowInsetsCompat.Builder(insets)
+            if (Build.VERSION.SDK_INT >= 30) {
+                childInsets.setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+            } else {
+                // API < 30 没有 Type.ime()，IME 混在 legacy systemWindowInsets.bottom 里；
+                // 平台层把底部改回导航栏/挖孔高度，防止旧 WebView 再按键盘高度缩一次。
+                val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                childInsets.setSystemWindowInsets(
+                    Insets.of(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+                )
+            }
+            childInsets.build()
+        }
+    }
+
+    private fun applySystemInsets(left: Int, top: Int, right: Int, bottom: Int, imeBottom: Int) {
+        val l = left.coerceAtLeast(0)
+        val t = top.coerceAtLeast(0)
+        val r = right.coerceAtLeast(0)
+        val ime = imeBottom.coerceAtLeast(0)
+        // 键盘弹出时底部留白交给 IME（WebView 已收窄到键盘上沿），避免叠加导航栏高度
+        val b = if (ime > 0) 0 else bottom.coerceAtLeast(0)
+
+        // 等价的 adjustResize：键盘弹出时把 WebView 底部收到键盘上沿
+        val lp = webView.layoutParams as? FrameLayout.LayoutParams
+        if (lp != null && lp.bottomMargin != ime) {
+            lp.bottomMargin = ime
+            webView.layoutParams = lp
+        }
+
+        if (l != lastInsetLeft || t != lastInsetTop || r != lastInsetRight || b != lastInsetBottom) {
+            lastInsetLeft = l
+            lastInsetTop = t
+            lastInsetRight = r
+            lastInsetBottom = b
+            injectCssInsets(force = false)
+        }
+
+        if (ime > 0 && lastImeBottom == 0) {
+            // 键盘刚弹出：等布局稳定后把焦点输入框滚到可视区中间
+            mainHandler.removeCallbacks(focusScrollRunnable)
+            mainHandler.postDelayed(focusScrollRunnable, IME_SCROLL_DELAY_MS)
+        } else if (ime == 0) {
+            mainHandler.removeCallbacks(focusScrollRunnable)
+        }
+        lastImeBottom = ime
+    }
+
+    private fun onPageReady() {
+        pageReady = true
+        lastInjectedJs = ""
+        injectCssInsets(force = true)
+    }
+
+    private fun injectCssInsets(force: Boolean) {
+        if (!pageReady || !::webView.isInitialized || lastInsetTop < 0) return
+        if (isFinishing || isDestroyed) return
+        // WindowInsets 是物理像素；WebView 里 1 CSS px = 1 dp（initial-scale=1），
+        // 注入 CSS 变量前必须除以 density，否则安全区会被放大 density 倍。
+        val density = resources.displayMetrics.density.coerceAtLeast(0.01f)
+        fun cssPx(px: Int): String =
+            String.format(Locale.US, "%.2f", px / density) + "px"
+        val js = "(function(){try{var s=document.documentElement.style;" +
+            "s.setProperty('--h2a-inset-top','${cssPx(lastInsetTop)}');" +
+            "s.setProperty('--h2a-inset-right','${cssPx(lastInsetRight)}');" +
+            "s.setProperty('--h2a-inset-bottom','${cssPx(lastInsetBottom)}');" +
+            "s.setProperty('--h2a-inset-left','${cssPx(lastInsetLeft)}');" +
+            "}catch(e){}})();"
+        if (!force && js == lastInjectedJs) return
+        lastInjectedJs = js
+        webView.evaluateJavascript(js, null)
     }
 
     private fun evalJs(js: String) {

@@ -15,16 +15,21 @@ import java.util.Map;
  */
 public class Config {
     public String entryFile = "index.html";
-    public String statusBarColor = "#111111";
-    public String navBarColor = "#111111";
-    public String backgroundColor = "#111111";
+    // 状态栏颜色：空 = 不强制，优先跟随页面 theme-color / 页面背景；
+    // 非空仅作页面取不到颜色时的兜底（兼容旧配置显式写入的颜色）。
+    public String statusBarColor = "";
+    // 导航栏：新壳始终跟随页面背景色（保证手势导航与三键导航显示一致）；
+    // 该键保留仅用于兼容旧配置解析。
+    public String navBarColor = "";
+    // 加载前的兜底背景色（页面主题上报前使用；新产物由 Builder 写入浅色默认）
+    public String backgroundColor = "#f0ede4";
     public String orientation = "auto";
     public boolean debug = false;
     public boolean fullscreen = false;
     public boolean keepScreenOn = false;
     public boolean formRestore = true;
     public int textZoom = 100;
-    public String userAgentSuffix = " HTML2APK/1.2";
+    public String userAgentSuffix = " HTML2APK/1.2.1";
 
     public static Config load(Context ctx) {
         Config c = new Config();

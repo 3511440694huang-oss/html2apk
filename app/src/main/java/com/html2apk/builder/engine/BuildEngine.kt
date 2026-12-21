@@ -160,9 +160,17 @@ object BuildEngine {
 
             val configText = buildString {
                 append("entryFile=").append(stats.entry).append('\n')
-                append("statusBarColor=").append(cfg.statusBarColor).append('\n')
-                append("navBarColor=").append(cfg.navBarColor).append('\n')
-                append("backgroundColor=").append(cfg.backgroundColor).append('\n')
+                // 状态栏/导航栏色留空时壳会跟随页面 theme-color/背景色取色；
+                // 只有调用方显式给了颜色才写入（页面取不到颜色时的兜底）
+                if (cfg.statusBarColor.isNotBlank()) {
+                    append("statusBarColor=").append(cfg.statusBarColor).append('\n')
+                }
+                if (cfg.navBarColor.isNotBlank()) {
+                    append("navBarColor=").append(cfg.navBarColor).append('\n')
+                }
+                if (cfg.backgroundColor.isNotBlank()) {
+                    append("backgroundColor=").append(cfg.backgroundColor).append('\n')
+                }
                 append("orientation=").append(cfg.orientation).append('\n')
                 append("debug=").append(if (cfg.debug) "1" else "0").append('\n')
                 append("formRestore=").append(if (cfg.formRestore) "1" else "0").append('\n')

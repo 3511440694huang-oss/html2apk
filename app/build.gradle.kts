@@ -12,8 +12,8 @@ android {
     minSdk = 26
     // targetSdk 34: 与 dsh-mobile-apk 一致，避免 Android 15+ 对 exec app-data ELF 的限制
     targetSdk = 34
-    versionCode = 7
-    versionName = "1.2.0"
+    versionCode = 8
+    versionName = "1.2.1"
   }
 
   buildFeatures {
@@ -39,7 +39,7 @@ android {
 
   signingConfigs {
     create("repoDebug") {
-      storeFile = rootProject.file("../dsh-mobile-apk/keystore/debug.keystore")
+      storeFile = rootProject.file("../DSH 安卓壳/keystore/debug.keystore")
       storePassword = "android"
       keyAlias = "androiddebugkey"
       keyPassword = "android"

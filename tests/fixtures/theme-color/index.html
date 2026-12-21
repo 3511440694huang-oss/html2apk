@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f5f7fa">
+<meta name="theme-color" content="#101418" media="(prefers-color-scheme: dark)">
+<title>fixture: theme-color / 状态栏跟随页面</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #f5f7fa; color: #1c2430;
+               font-family: system-ui, -apple-system, sans-serif; transition: background .2s, color .2s; }
+  html.dark, html.dark body { background: #101418; color: #e6edf6; }
+  body { padding: 22px 18px; box-sizing: border-box; }
+  h1 { font-size: 17px; margin: 0 0 10px; }
+  p { font-size: 14px; line-height: 1.7; margin: 0 0 12px; color: #5a6575; }
+  html.dark p { color: #9aa7b8; }
+  .card { border-radius: 14px; padding: 14px 16px; margin: 0 0 12px;
+          background: #ffffff; border: 1px solid #dde3ec; }
+  html.dark .card { background: #18202a; border-color: #2a3644; }
+  button { min-height: 48px; width: 100%; border-radius: 10px; font-size: 15px;
+           font-weight: 600; margin: 0 0 10px; border: 1px solid #c9d2de;
+           background: #ffffff; color: #1c2430; }
+  html.dark button { background: #1b2531; color: #e6edf6; border-color: #33414f; }
+  #state { font-size: 12px; color: #7b8798; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+  <h1>HTML2APK fixture · theme-color</h1>
+  <div class="card">
+    <p>本页浅色主题：<code>&lt;meta name="theme-color" content="#f5f7fa"&gt;</code>，
+       状态栏/导航栏应显示为 #f5f7fa 并使用深色图标。</p>
+    <p>系统深色模式下由 media 查询切到 #101418（浅色图标）。
+       旧 config 里的 #111111 只在页面取不到颜色时兜底，不应盖住页面主题。</p>
+  </div>
+  <button id="themeToggle" type="button">切换 浅色 / 深色（改写 meta + body 背景）</button>
+  <button id="clearBg" type="button">临时清空 html/body 背景（应回退到 cfg 兜底 #111111）</button>
+  <pre id="state"></pre>
+<script>
+  (function () {
+    var html = document.documentElement;
+    var toggle = document.getElementById('themeToggle');
+    var clear = document.getElementById('clearBg');
+    var state = document.getElementById('state');
+    function metas() {
+      return document.querySelectorAll('meta[name="theme-color"]');
+    }
+    function setThemeColor(color) {
+      var list = metas();
+      for (var i = 0; i < list.length; i++) { list[i].setAttribute('content', color); }
+    }
+    function render() {
+      var dark = html.classList.contains('dark');
+      var list = metas();
+      state.textContent = '当前页面主题: ' + (dark ? 'dark #101418' : 'light #f5f7fa') +
+        '\nmeta theme-color 数量 = ' + list.length +
+        (list.length ? '（首个 = ' + list[0].getAttribute('content') + '）' : '（无，应回退 cfg #111111）') +
+        '\nhtml/body 背景 = ' + getComputedStyle(document.body).backgroundColor;
+      document.title = dark ? 'theme-color dark' : 'theme-color light';
+    }
+    toggle.addEventListener('click', function () {
+      html.classList.toggle('dark');
+      setThemeColor(html.classList.contains('dark') ? '#101418' : '#f5f7fa');
+      render();
+    });
+    clear.addEventListener('click', function () {
+      html.classList.add('dark');
+      var list = metas();
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].parentNode) { list[i].parentNode.removeChild(list[i]); }
+      }
+      html.style.background = 'transparent';
+      document.body.style.background = 'transparent';
+      render();
+    });
+    render();
+  })();
+</script>
+</body>
+</html>

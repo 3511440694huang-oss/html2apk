@@ -1,4 +1,4 @@
-/* HTML2APK runtime shim v1.2
+/* HTML2APK runtime shim v1.2.1
  * Injected into every HTML page served by the product shell.
  * Adds: large native-backed localStorage, JSON/file downloads, File System
  * Access polyfills, form restore on reload, and error diagnostics.
@@ -9,7 +9,7 @@
 
   var B = window.HT2A;
   if (!B || window.__HT2A_SHIM__) { return; }
-  window.__HT2A_SHIM__ = '1.2.0';
+  window.__HT2A_SHIM__ = '1.2.1';
 
   var INFO = {};
   try { INFO = JSON.parse(B.getInfo() || '{}') || {}; } catch (e) { INFO = {}; }
@@ -760,7 +760,7 @@
 
   function diagnostics() {
     var data = {
-      shim: '1.2.0', url: location.href, title: document.title,
+      shim: '1.2.1', url: location.href, title: document.title,
       info: INFO, ua: navigator.userAgent,
       viewport: [window.innerWidth, window.innerHeight],
       errors: errors.slice(-20),
@@ -824,7 +824,212 @@
   if (document.readyState === 'complete') { setTimeout(checkBlank, 1800); }
 
   /* ------------------------------------------------------------------ *
-   * 6. Public helpers
+   * 6. Page theme reporting (status / navigation bar colour)
+   * ------------------------------------------------------------------ */
+
+  // 解析 #rgb/#rgba/#rrggbb/#rrggbbaa/rgb()/rgba()；返回 {r,g,b,a} 或 null。
+  function parseCssColor(value) {
+    if (value === null || value === undefined) { return null; }
+    var s = String(value).replace(/^\s+|\s+$/g, '').toLowerCase();
+    if (!s) { return null; }
+    if (s === 'transparent') { return { r: 0, g: 0, b: 0, a: 0 }; }
+    var h;
+    if (s.charAt(0) === '#') {
+      h = s.substring(1);
+      if (!/^[0-9a-f]+$/.test(h)) { return null; }
+      if (h.length === 3 || h.length === 4) {
+        h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) +
+            h.charAt(2) + h.charAt(2) + (h.length === 4 ? h.charAt(3) + h.charAt(3) : '');
+      }
+      if (h.length === 6) {
+        return {
+          r: parseInt(h.substring(0, 2), 16), g: parseInt(h.substring(2, 4), 16),
+          b: parseInt(h.substring(4, 6), 16), a: 1
+        };
+      }
+      if (h.length === 8) {
+        return {
+          r: parseInt(h.substring(0, 2), 16), g: parseInt(h.substring(2, 4), 16),
+          b: parseInt(h.substring(4, 6), 16), a: parseInt(h.substring(6, 8), 16) / 255
+        };
+      }
+      return null;
+    }
+    var m = /^rgba?\(([^)]*)\)$/.exec(s);
+    if (!m) { return null; }
+    var parts = m[1].replace(/\//g, ' ').replace(/,/g, ' ').replace(/^\s+|\s+$/g, '').split(/\s+/);
+    if (parts.length < 3 || parts.length > 4) { return null; }
+    var r = cssChannel(parts[0]), g = cssChannel(parts[1]), b = cssChannel(parts[2]);
+    if (r === null || g === null || b === null) { return null; }
+    var a = 1;
+    if (parts.length === 4) {
+      var av = parts[3];
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)%?$/.test(av)) { return null; }
+      a = av.charAt(av.length - 1) === '%' ? parseFloat(av) / 100 : parseFloat(av);
+      if (isNaN(a)) { return null; }
+      if (a < 0) { a = 0; }
+      if (a > 1) { a = 1; }
+    }
+    return { r: r, g: g, b: b, a: a };
+  }
+  function cssChannel(token) {
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)%?$/.test(token)) { return null; }
+    var n = token.charAt(token.length - 1) === '%'
+      ? parseFloat(token) * 255 / 100 : parseFloat(token);
+    if (isNaN(n)) { return null; }
+    n = Math.round(n);
+    return n < 0 ? 0 : (n > 255 ? 255 : n);
+  }
+  function compositeOver(fg, bg) {
+    var a = fg.a;
+    return {
+      r: Math.round(fg.r * a + bg.r * (1 - a)),
+      g: Math.round(fg.g * a + bg.g * (1 - a)),
+      b: Math.round(fg.b * a + bg.b * (1 - a)),
+      a: 1
+    };
+  }
+  function colorToHex(c) {
+    function h2(n) { var s = n.toString(16); return s.length < 2 ? '0' + s : s; }
+    return '#' + h2(c.r) + h2(c.g) + h2(c.b);
+  }
+  var THEME_WHITE = { r: 255, g: 255, b: 255, a: 1 };
+
+  // <meta name="theme-color">：带 media 的优先匹配当前 prefers-color-scheme
+  function pickThemeColorValue() {
+    var metas;
+    try { metas = document.getElementsByTagName('meta'); } catch (e) { return ''; }
+    if (!metas) { return ''; }
+    var plain = '', matched = '';
+    for (var i = 0; i < metas.length; i++) {
+      var el = metas[i];
+      var name = el.getAttribute('name');
+      if (!name || name.toLowerCase() !== 'theme-color') { continue; }
+      var content = el.getAttribute('content');
+      if (!content) { continue; }
+      var media = el.getAttribute('media');
+      if (media) {
+        var hit = false;
+        try { hit = !!(window.matchMedia && window.matchMedia(media).matches); } catch (e) { hit = false; }
+        if (hit && !matched) { matched = content; }
+      } else if (!plain) {
+        plain = content;
+      }
+    }
+    return matched || plain;
+  }
+
+  function computedBackground(el) {
+    if (!el) { return null; }
+    var cs = null;
+    try { cs = window.getComputedStyle(el); } catch (e) { return null; }
+    if (!cs) { return null; }
+    var c = parseCssColor(cs.backgroundColor);
+    if (!c || c.a <= 0) { return null; }
+    // 渐变/图片背景：background-color 不能代表实际可见背景，回退给 native 兜底色
+    var img = cs.backgroundImage || cs.getPropertyValue('background-image');
+    if (img && img !== 'none') { return null; }
+    return c;
+  }
+
+  // 页面实际背景：html 背景优先，其次 body（两者半透明时按绘制顺序叠白底合成）
+  function readPageBackground() {
+    var h = computedBackground(document.documentElement);
+    var b = computedBackground(document.body);
+    if (h) {
+      if (h.a >= 1) { return h; }
+      var under = b ? (b.a >= 1 ? b : compositeOver(b, THEME_WHITE)) : THEME_WHITE;
+      return compositeOver(h, under);
+    }
+    if (b) { return b.a >= 1 ? b : compositeOver(b, THEME_WHITE); }
+    return null;
+  }
+
+  function computeThemePayload() {
+    var bg = null;
+    try { bg = readPageBackground(); } catch (e) { bg = null; }
+    var tc = null;
+    try { tc = parseCssColor(pickThemeColorValue()); } catch (e) { tc = null; }
+    if (tc && tc.a < 1) {
+      // 半透明 theme-color：能叠在页面背景上就合成，否则当作未提供
+      tc = bg ? compositeOver(tc, bg) : null;
+    }
+    return {
+      theme: tc ? colorToHex(tc) : '',
+      bg: bg ? colorToHex(bg) : ''
+    };
+  }
+
+  (function installThemeWatcher() {
+    // 只有新壳提供 setPageTheme 桥才启用（旧壳/单测环境直接跳过）
+    if (typeof B.setPageTheme !== 'function') { return; }
+    if (typeof window.getComputedStyle !== 'function') { return; }
+    if (window.__ht2aThemeWatcher) { return; }
+    // 只信任主文档：iframe 里的 shim 不上报，避免覆盖顶层页面主题
+    var isTop = false;
+    try { isTop = (window.top === window); } catch (e) { isTop = false; }
+    if (!isTop) { return; }
+    window.__ht2aThemeWatcher = true;
+
+    var timer = 0, lastKey = '', observer = null;
+
+    function send(force) {
+      var data;
+      try { data = computeThemePayload(); } catch (e) { data = null; }
+      if (!data) { return; }
+      // DOM 还没就绪且两手空空：别用空值覆盖 native 的 cfg 兜底色
+      if (!data.theme && !data.bg && document.readyState === 'loading') { return; }
+      var key = data.theme + '|' + data.bg;
+      if (!force && key === lastKey) { return; }
+      lastKey = key;
+      try { B.setPageTheme(data.theme, data.bg); } catch (e) {}
+    }
+    function schedule() {
+      if (timer) { return; }
+      timer = setTimeout(function () {
+        timer = 0;
+        send(false);
+      }, 100);
+    }
+    // native 配置变化（系统深浅色切换）时可直接调用
+    window.__ht2aThemeRefresh = function () {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      send(true);
+    };
+
+    // 注入点在 <head> 开头：先试一次，随后由 DOM 事件/观察器补齐
+    send(true);
+    document.addEventListener('DOMContentLoaded', function () { send(true); }, false);
+    window.addEventListener('load', function () { send(true); }, false);
+    window.addEventListener('pageshow', function () { send(true); }, false);
+
+    // 监听 meta 增删改、html/body 的 class/style 变化
+    try {
+      if (window.MutationObserver && document.documentElement) {
+        observer = new MutationObserver(function () { schedule(); });
+        observer.observe(document.documentElement, {
+          childList: true, subtree: true, attributes: true,
+          attributeFilter: ['class', 'style', 'name', 'content', 'media', 'data-theme']
+        });
+      }
+    } catch (e) {}
+    // 系统深浅色切换：prefers-color-scheme 变化时重新取色
+    try {
+      if (window.matchMedia) {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        if (mq) {
+          if (typeof mq.addEventListener === 'function') {
+            mq.addEventListener('change', function () { send(true); });
+          } else if (typeof mq.addListener === 'function') {
+            mq.addListener(function () { send(true); });
+          }
+        }
+      }
+    } catch (e) {}
+  })();
+
+  /* ------------------------------------------------------------------ *
+   * 7. Public helpers
    * ------------------------------------------------------------------ */
 
   // Copy diagnostics from the error banner's long-press? Expose a helper.
@@ -852,5 +1057,5 @@
     storage: publicStorage,
     pickFiles: pickNative
   };
-  log('info', 'HT2A shim 1.2 ready' + (DEBUG ? ' (debug)' : ''));
+  log('info', 'HT2A shim 1.2.1 ready' + (DEBUG ? ' (debug)' : ''));
 })();

@@ -63,6 +63,9 @@ import java.io.StringWriter;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 产物壳 MainActivity。
@@ -77,7 +80,7 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     private static final String TAG = "HTML2APK.Shell";
-    static final String VERSION = "1.2.0";
+    static final String VERSION = "1.2.1";
     private static final int REQ_FILE_CHOOSER = 2001;
     private static final int REQ_PICK_FILES = 2002;
     private static final int REQ_STORAGE_PERM = 2003;
@@ -110,6 +113,24 @@ public class MainActivity extends Activity {
     private final ArrayDeque<String> consoleLog = new ArrayDeque<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private int bgColor = 0xFF111111;
+    private int statusColor = 0xFF111111;
+    private int navColor = 0xFF111111;
+    /** 页面通过 shim 上报的主题色/页面背景色（0 = 未提供） */
+    private int pageThemeColor = 0;
+    private int pageBgColor = 0;
+    /** 启动时从入口 HTML 预读的 theme-color：在 JS 首次上报前尽量减少首帧黑/白跳变 */
+    private int earlyThemeColor = 0;
+    private String entryUrl = "";
+    /** 页面代次：每次主文档开始加载递增，用于丢弃上一页迟到的主题回调 */
+    private volatile int pageGeneration = 0;
+    private static final Pattern BRIDGE_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
+    /** 相对亮度超过此值时，深色图标对比度高于白色图标（黑/白等对比度交点约 0.179） */
+    private static final double DARK_ICON_LUMINANCE = 0.179;
+    private static final int EARLY_HEAD_BYTES = 64 * 1024;
+    private static final Pattern META_TAG = Pattern.compile("<meta\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HTML_ATTR = Pattern.compile(
+            "([a-zA-Z_:][-a-zA-Z0-9_:.]*)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'=<>`]+))");
+    private static final Pattern RGBA_FUNC = Pattern.compile("rgba?\\(([^)]*)\\)");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -120,7 +141,9 @@ public class MainActivity extends Activity {
         try { storage.clear("session"); } catch (Exception ignored) {}
         saver = new FileSaver(this);
         assetServer = new AssetServer(this, cfg.entryFile);
-        bgColor = parseColor(cfg.backgroundColor, 0xFF111111);
+        entryUrl = AssetServer.ORIGIN + "/" + Uri.encode(cfg.entryFile, "/");
+        earlyThemeColor = readEarlyThemeColor();
+        computeColors();
 
         applyWindow();
         buildRoot();
@@ -148,17 +171,49 @@ public class MainActivity extends Activity {
     /* 窗口 / 根布局                                                       */
     /* ------------------------------------------------------------------ */
 
+    /**
+     * 计算当前生效的系统栏/背景色：
+     *  - 状态栏：页面 theme-color > 页面背景 > cfg.statusBarColor > cfg.backgroundColor；
+     *  - 背景（window/WebView/根布局）与导航栏：页面背景 > 页面 theme-color > cfg.backgroundColor；
+     *    导航栏始终跟随背景色：Android 10-14 手势导航会忽略 setNavigationBarColor、直接露出
+     *    window 背景，三键导航显示 navColor，两者同色才能避免导航模式差异；
+     *  - 旧配置写死的 #111111 只在页面取不到颜色时兜底。
+     */
+    private void computeColors() {
+        int cfgBg = parseColor(cfg.backgroundColor, 0xFF111111);
+        int page = pageThemeColor != 0 ? pageThemeColor
+                : (pageBgColor != 0 ? pageBgColor : earlyThemeColor);
+        statusColor = page != 0 ? page : parseColor(cfg.statusBarColor, cfgBg);
+        bgColor = pageBgColor != 0 ? pageBgColor
+                : (pageThemeColor != 0 ? pageThemeColor
+                : (earlyThemeColor != 0 ? earlyThemeColor : cfgBg));
+        // 导航栏始终跟随背景色（旧版浅底压暗逻辑在 legacyNavBarColor 里处理）
+        navColor = legacyNavBarColor(bgColor);
+    }
+
+    /**
+     * API 24-25 没有 LIGHT_NAVIGATION_BAR 位（API 26+ 才有）：浅底 + 白色三键会看不见，
+     * 旧系统上把浅色导航栏底压暗（保留色相），保证白色键位可读；API 26+ 原样返回。
+     */
+    private static int legacyNavBarColor(int nav) {
+        if (Build.VERSION.SDK_INT >= 26) return nav;
+        if (luminance(nav) <= DARK_ICON_LUMINANCE) return nav;
+        int r = (int) Math.round(Color.red(nav) * 0.35);
+        int g = (int) Math.round(Color.green(nav) * 0.35);
+        int b = (int) Math.round(Color.blue(nav) * 0.35);
+        return Color.rgb(r, g, b);
+    }
+
     private void applyWindow() {
         Window w = getWindow();
+        computeColors();
         try {
             w.setBackgroundDrawable(new ColorDrawable(bgColor));
         } catch (Exception ignored) {}
-        int status = parseColor(cfg.statusBarColor, bgColor);
-        int nav = parseColor(cfg.navBarColor, bgColor);
         if (Build.VERSION.SDK_INT >= 21) {
             try {
-                w.setStatusBarColor(status);
-                w.setNavigationBarColor(nav);
+                w.setStatusBarColor(statusColor);
+                w.setNavigationBarColor(navColor);
             } catch (Exception ignored) {}
         }
         if (cfg.keepScreenOn) {
@@ -168,6 +223,15 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 30) {
                 try {
                     w.setDecorFitsSystemWindows(false);
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        // 全屏时延伸进刘海区，避免系统栏隐藏后顶部黑边
+                        WindowManager.LayoutParams attrs = w.getAttributes();
+                        attrs.layoutInDisplayCutoutMode =
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        w.setAttributes(attrs);
+                    }
+                    // 即使全屏隐藏系统栏，也先设好图标明暗：下拉/划出瞬态系统栏时颜色与图标正确
+                    applySystemBarIcons(statusColor, navColor);
                     WindowInsetsController c = w.getInsetsController();
                     if (c != null) {
                         c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
@@ -176,16 +240,28 @@ public class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) {}
             } else {
-                w.getDecorView().setSystemUiVisibility(
-                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_FULLSCREEN
-                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                try {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        WindowManager.LayoutParams attrs = w.getAttributes();
+                        attrs.layoutInDisplayCutoutMode =
+                                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                        w.setAttributes(attrs);
+                    }
+                    // 旧版沉浸式：全屏布局标志与图标明暗位合并设置，退出沉浸后由 applyWindow 恢复
+                    int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | lightSystemBarFlags(statusColor, navColor);
+                    w.getDecorView().setSystemUiVisibility(flags);
+                } catch (Exception ignored) {}
             }
         } else {
-            applySystemBarIcons(status, nav);
+            // 非全屏：确保从 HTML5 全屏视频/自定义视图退出后系统栏重新显示（含 API 30+）
+            showSystemBars(w);
+            applySystemBarIcons(statusColor, navColor);
         }
         String o = cfg.orientation;
         if ("portrait".equals(o)) {
@@ -197,10 +273,63 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 根据状态栏/导航栏颜色决定图标明暗（深色背景 → 浅色图标） */
+    /**
+     * 页面主题变化后更新：窗口/根布局/WebView/加载页背景、状态栏/导航栏颜色与图标。
+     * 必须在主线程调用。旧版上 applySystemBarIcons 只改图标明暗位，fullscreen 标志会保留。
+     */
+    private void applyPageTheme() {
+        computeColors();
+        Window w = getWindow();
+        try {
+            w.setBackgroundDrawable(new ColorDrawable(bgColor));
+        } catch (Exception ignored) {}
+        if (Build.VERSION.SDK_INT >= 21) {
+            try {
+                w.setStatusBarColor(statusColor);
+                w.setNavigationBarColor(navColor);
+            } catch (Exception ignored) {}
+        }
+        if (root != null) root.setBackgroundColor(bgColor);
+        if (loadingView != null) loadingView.setBackgroundColor(bgColor);
+        if (webView != null) {
+            try { webView.setBackgroundColor(bgColor); } catch (Exception ignored) {}
+        }
+        applySystemBarIcons(statusColor, navColor);
+    }
+
+    /** 新页面开始加载：丢弃上一页上报的主题，先回到 cfg 兜底 */
+    private void resetPageTheme() {
+        pageThemeColor = 0;
+        pageBgColor = 0;
+        applyPageTheme();
+    }
+
+    /** 显示系统栏（退出自定义全屏/视频全屏后恢复；cfg.fullscreen 的全屏分支不会走这里） */
+    private void showSystemBars(Window w) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                w.setDecorFitsSystemWindows(true);
+                WindowInsetsController c = w.getInsetsController();
+                if (c != null) {
+                    c.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                }
+            } catch (Exception ignored) {}
+        } else {
+            try {
+                int flags = w.getDecorView().getSystemUiVisibility();
+                flags &= ~(View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE
+                        | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                w.getDecorView().setSystemUiVisibility(flags);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    /** 新版（API 30+）用 WindowInsetsController；旧版用 SYSTEM_UI_FLAG_LIGHT_*（导航栏位 API 26+） */
     private void applySystemBarIcons(int status, int nav) {
-        boolean lightStatus = luminance(status) > 0.6;
-        boolean lightNav = luminance(nav) > 0.6;
         Window w = getWindow();
         if (Build.VERSION.SDK_INT >= 30) {
             try {
@@ -209,19 +338,33 @@ public class MainActivity extends Activity {
                     int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                             | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                     int appearance = 0;
-                    if (lightStatus) appearance |= WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
-                    if (lightNav) appearance |= WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (luminance(status) > DARK_ICON_LUMINANCE) appearance |= WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
+                    if (luminance(nav) > DARK_ICON_LUMINANCE) appearance |= WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                     c.setSystemBarsAppearance(appearance, mask);
                 }
             } catch (Exception ignored) {}
         } else {
-            int flags = w.getDecorView().getSystemUiVisibility();
-            flags &= ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-            if (lightStatus) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            if (lightNav) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            w.getDecorView().setSystemUiVisibility(flags);
+            try {
+                int clear = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    clear |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                }
+                int flags = w.getDecorView().getSystemUiVisibility();
+                flags &= ~clear;
+                flags |= lightSystemBarFlags(status, nav);
+                w.getDecorView().setSystemUiVisibility(flags);
+            } catch (Exception ignored) {}
         }
+    }
+
+    /** 旧版图标明暗位：浅底 → LIGHT 图标；导航栏 LIGHT 位仅 API 26+ 可用 */
+    private static int lightSystemBarFlags(int status, int nav) {
+        int flags = 0;
+        if (luminance(status) > DARK_ICON_LUMINANCE) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 26 && luminance(nav) > DARK_ICON_LUMINANCE) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        return flags;
     }
 
     private void buildRoot() {
@@ -569,6 +712,8 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // 系统深浅色切换后重新读取页面主题（shim 暴露的刷新入口；页面未就绪时为空操作）
+        evaluateJs("if(window.__ht2aThemeRefresh){try{window.__ht2aThemeRefresh();}catch(e){}}");
     }
 
     /* ------------------------------------------------------------------ */
@@ -598,6 +743,10 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             trustedUrl = url == null ? "" : url;
+            // 新主文档开始加载：丢弃上一页的主题上报，先回退 cfg 兜底色（页面会尽早重新上报）
+            pageGeneration++;
+            dropEarlyThemeIfNotEntry(trustedUrl);
+            try { resetPageTheme(); } catch (Exception ignored) {}
             hideError();
             if (loadingView != null) loadingView.setVisibility(View.VISIBLE);
             if (progress != null) {
@@ -609,6 +758,8 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             trustedUrl = url == null ? "" : url;
+            // 加载完成后主动刷新一次页面主题，保证窗口/WebView 背景与页面一致（消除黑闪）
+            evaluateJs("if(window.__ht2aThemeRefresh){try{window.__ht2aThemeRefresh();}catch(e){}}");
             if (progress != null) {
                 progress.setProgress(100);
                 progress.setVisibility(View.GONE);
@@ -1285,6 +1436,34 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
 
+        /**
+         * 页面主题上报（只收颜色）：themeColor 来自 <meta name="theme-color">，
+         * pageBackground 来自 html/body 的计算背景色；均为 "#rrggbb" 或空串。
+         * 只接受严格 #RRGGBB，其它值一律视为未提供；不接受 URL/JS 或任何指令。
+         */
+        @JavascriptInterface
+        public void setPageTheme(String themeColor, String pageBackground) {
+            if (!trusted()) return;
+            final int theme = parseBridgeColor(themeColor);
+            final int bg = parseBridgeColor(pageBackground);
+            final int gen = pageGeneration;
+            final String urlAtCall = trustedUrl;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    // 页面已切换/重载：丢弃上一页迟到的上报
+                    if (gen != pageGeneration || urlAtCall == null || !urlAtCall.equals(trustedUrl)) {
+                        return;
+                    }
+                    // JS 已给出页面实时值：启动预读色完成使命
+                    earlyThemeColor = 0;
+                    pageThemeColor = theme;
+                    pageBgColor = bg;
+                    try { applyPageTheme(); } catch (Exception ignored) {}
+                }
+            });
+        }
+
         @JavascriptInterface
         public void setKeepScreenOn(final boolean on) {
             if (!trusted()) return;
@@ -1503,17 +1682,157 @@ public class MainActivity extends Activity {
 
     private static int parseColor(String color, int def) {
         try {
-            return Color.parseColor(color);
+            if (color == null || color.trim().isEmpty()) return def;
+            return Color.parseColor(color.trim());
         } catch (Exception e) {
             return def;
         }
     }
 
+    /**
+     * 启动时预读入口 HTML 前 64KB 的 &lt;meta name="theme-color"&gt;，作为首帧初始色。
+     * 只认 #rgb/#rrggbb/#rrggbbaa(不透明)/rgb()/rgba()(不透明)；支持 media 的
+     * prefers-color-scheme dark/light 简单匹配。JS 上报后以页面实时值为准。
+     */
+    private int readEarlyThemeColor() {
+        InputStream in = null;
+        try {
+            in = getAssets().open(cfg.entryFile);
+            byte[] buf = new byte[EARLY_HEAD_BYTES];
+            int n = 0;
+            while (n < buf.length) {
+                int r = in.read(buf, n, buf.length - n);
+                if (r < 0) break;
+                n += r;
+            }
+            String head = new String(buf, 0, n, "UTF-8");
+            boolean dark = (getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            int plain = 0;
+            Matcher meta = META_TAG.matcher(head);
+            while (meta.find()) {
+                String name = "", content = "", media = "";
+                Matcher a = HTML_ATTR.matcher(meta.group());
+                while (a.find()) {
+                    String key = a.group(1).toLowerCase(Locale.US);
+                    String val = a.group(2) != null ? a.group(2)
+                            : (a.group(3) != null ? a.group(3) : a.group(4));
+                    if (val == null) val = "";
+                    if ("name".equals(key)) name = val.trim();
+                    else if ("content".equals(key)) content = val.trim();
+                    else if ("media".equals(key)) media = val.trim();
+                }
+                if (!"theme-color".equalsIgnoreCase(name) || content.isEmpty()) continue;
+                int color = parseEarlyCssColor(content);
+                if (color == 0) continue;
+                String m = media.toLowerCase(Locale.US).replaceAll("\\s+", "");
+                if (m.isEmpty()) {
+                    if (plain == 0) plain = color;
+                } else if (m.contains("prefers-color-scheme:dark") && dark) {
+                    return color;
+                } else if (m.contains("prefers-color-scheme:light") && !dark) {
+                    return color;
+                }
+            }
+            return plain;
+        } catch (Exception e) {
+            return 0;
+        } finally {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    /** 早期主题色解析（不透明才采用；半透明/未知格式交给 JS 计算） */
+    private static int parseEarlyCssColor(String value) {
+        if (value == null) return 0;
+        String s = value.trim().toLowerCase(Locale.US);
+        if (s.isEmpty()) return 0;
+        try {
+            if (s.charAt(0) == '#') {
+                String h = s.substring(1);
+                if (!h.matches("[0-9a-f]+")) return 0;
+                if (h.length() == 3) {
+                    h = "" + h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1)
+                            + h.charAt(2) + h.charAt(2);
+                } else if (h.length() == 4) {
+                    if (h.charAt(3) != 'f') return 0;
+                    h = "" + h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1)
+                            + h.charAt(2) + h.charAt(2);
+                } else if (h.length() == 8) {
+                    if (!"ff".equals(h.substring(6))) return 0;
+                    h = h.substring(0, 6);
+                }
+                if (h.length() != 6) return 0;
+                return 0xFF000000 | Integer.parseInt(h, 16);
+            }
+            Matcher m = RGBA_FUNC.matcher(s);
+            if (!m.matches()) return 0;
+            String[] p = m.group(1).replace(',', ' ').replace('/', ' ').trim().split("\\s+");
+            if (p.length < 3 || p.length > 4) return 0;
+            int r = cssChannel(p[0]), g = cssChannel(p[1]), b = cssChannel(p[2]);
+            if (r < 0 || g < 0 || b < 0) return 0;
+            if (p.length == 4) {
+                String av = p[3];
+                double alpha = av.endsWith("%")
+                        ? Double.parseDouble(av.substring(0, av.length() - 1)) / 100.0
+                        : Double.parseDouble(av);
+                if (alpha < 0.999) return 0;
+            }
+            return 0xFF000000 | (r << 16) | (g << 8) | b;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private static int cssChannel(String token) {
+        try {
+            double n;
+            if (token.endsWith("%")) {
+                n = Double.parseDouble(token.substring(0, token.length() - 1)) * 2.55;
+            } else {
+                n = Double.parseDouble(token);
+            }
+            if (n < 0 || n > 255) return -1;
+            return (int) Math.round(n);
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /** 离开入口页后丢弃启动预读色，避免外部页面/其它 HTML 沿用旧主题 */
+    private void dropEarlyThemeIfNotEntry(String url) {
+        if (earlyThemeColor != 0 && (entryUrl == null || !entryUrl.equals(url))) {
+            earlyThemeColor = 0;
+        }
+    }
+
+    /** 桥接颜色校验：只接受严格 #RRGGBB；空串/非法值返回 0（表示未提供） */
+    private static int parseBridgeColor(String v) {
+        if (v == null) return 0;
+        v = v.trim();
+        if (!BRIDGE_COLOR.matcher(v).matches()) return 0;
+        try {
+            return Color.parseColor(v);
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    /**
+     * sRGB 相对亮度（WCAG 线性化）：用于决定系统栏图标明暗。
+     * 旧实现是未线性化的加权平均，中间色（如 #e4572e/#999）容易误判。
+     */
     private static double luminance(int color) {
-        double r = Color.red(color) / 255.0;
-        double g = Color.green(color) / 255.0;
-        double b = Color.blue(color) / 255.0;
+        double r = linearChannel(Color.red(color) / 255.0);
+        double g = linearChannel(Color.green(color) / 255.0);
+        double b = linearChannel(Color.blue(color) / 255.0);
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    private static double linearChannel(double c) {
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
     }
 
     private int dp(int v) {

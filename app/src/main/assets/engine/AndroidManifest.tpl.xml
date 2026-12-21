@@ -20,7 +20,9 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- 用 Light 平台主题：Android 12+ 冷启动 splash / 启动窗口默认取主题背景色，
+             默认浅色背景与 Builder 的兜底色一致，避免加载前黑屏一闪（暗色网页仍会有一次浅→深过渡） -->
         <activity
             android:name="com.html2apk.shell.MainActivity"
             android:exported="true"

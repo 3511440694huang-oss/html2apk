@@ -31,10 +31,11 @@ body {
 }
 .app {
   width: 100%; max-width: 480px;
-  padding-top: env(safe-area-inset-top);
-  padding-right: env(safe-area-inset-right);
-  padding-bottom: calc(120px + env(safe-area-inset-bottom));
-  padding-left: env(safe-area-inset-left);
+  /* 顶部安全区由 .brandbar 吸收（顶栏含状态栏高度并盖住状态栏），这里不再留白 */
+  padding-top: 0;
+  padding-right: var(--h2a-inset-right, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(120px + var(--h2a-inset-bottom, env(safe-area-inset-bottom, 0px)));
+  padding-left: var(--h2a-inset-left, env(safe-area-inset-left, 0px));
 }
 
 /* 顶部品牌条 */
@@ -42,8 +43,10 @@ body {
   display: flex; align-items: stretch; justify-content: space-between;
   border-bottom: 3px solid var(--ink);
   background: var(--paper);
-  padding: 12px 14px;
-  position: sticky; top: env(safe-area-inset-top); z-index: 20;
+  /* 顶栏 padding-top 含状态栏安全区（原生按 WindowInsets 注入 --h2a-inset-top），
+     纸色背景一路盖到屏幕顶部，滚动内容不会从状态栏后面透出来 */
+  padding: calc(12px + var(--h2a-inset-top, env(safe-area-inset-top, 0px))) 14px 12px;
+  position: sticky; top: 0; z-index: 20;
 }
 .brandbar .name { font-size: 20px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1.2; }
 .brandbar .name small { display: block; font-size: 9px; letter-spacing: 0.28em; color: var(--ink-2); font-weight: 400; }
@@ -187,14 +190,14 @@ body {
 .dock {
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: 0; width: 100%; max-width: 480px;
-  padding: 12px calc(14px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+  padding: 12px calc(14px + var(--h2a-inset-right, env(safe-area-inset-right, 0px))) calc(12px + var(--h2a-inset-bottom, env(safe-area-inset-bottom, 0px))) calc(14px + var(--h2a-inset-left, env(safe-area-inset-left, 0px)));
   background: var(--paper);
   border-top: 3px solid var(--ink);
   z-index: 20;
 }
 .dock .btn { font-size: 15px; padding: 15px 10px; }
 .toast {
-  position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-8px);
+  position: fixed; top: calc(14px + var(--h2a-inset-top, env(safe-area-inset-top, 0px))); left: 50%; transform: translateX(-50%) translateY(-8px);
   background: var(--ink); color: var(--paper);
   font-size: 12px; padding: 9px 16px; letter-spacing: 0.04em;
   opacity: 0; transition: all 0.2s ease; z-index: 99; pointer-events: none;

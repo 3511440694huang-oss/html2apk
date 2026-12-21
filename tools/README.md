@@ -15,7 +15,7 @@ the HTML2APK shell APK. No adb, no Gradle, no network, no root.
 ## Quick start
 
 ```bash
-cd /storage/emulated/0/WORK/01-开发项目/html2apk
+cd /storage/emulated/0/WORK/01-开发项目/HTML2APK
 
 # 1. build the shell dex (must be done after shell-tpl source changes)
 bash tools/build-shell-dex.sh
@@ -49,7 +49,7 @@ All paths have verified defaults; override only when needed.
 | `H2A_ANDROID_JAR` | `/storage/emulated/0/WORK/02-工具链/android-sdk/platforms/android-36/android.jar` |
 | `H2A_D8` | `/storage/emulated/0/WORK/02-工具链/android-sdk/build-tools/35.0.0/d8` |
 | `H2A_APKSIGNER_JAR` | `/storage/emulated/0/WORK/02-工具链/android-sdk/build-tools/35.0.0/lib/apksigner.jar` |
-| `H2A_KEYSTORE` | `/storage/emulated/0/WORK/01-开发项目/dsh-mobile-apk/keystore/debug.keystore` |
+| `H2A_KEYSTORE` | `/storage/emulated/0/WORK/01-开发项目/DSH 安卓壳/keystore/debug.keystore` |
 | `H2A_KEYSTORE_PASS` / `H2A_KEY_PASS` | `android` |
 | `H2A_KEY_ALIAS` | `androiddebugkey` |
 | `H2A_SHELL_SRC` / `H2A_SHELL_OUT` | `shell-tpl/src` / `shell-tpl/out` |
